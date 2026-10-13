@@ -9,6 +9,9 @@ You need:
   supported yet.
 - **Slicer:** **PrusaSlicer 2.9.6 Filament Edition 1.16.0** or later from
   [hyiger/PrusaSlicer](https://github.com/hyiger/PrusaSlicer/releases).
+- **A PrusaLink connection.** Syncing currently works only over PrusaLink, with your computer on
+  the same network as the printer. A physical printer that uses Prusa Connect, or any other host
+  type, can't be synced. See [Set up PrusaLink](#set-up-prusalink).
 
 ## On the printer
 
@@ -55,12 +58,26 @@ hex code), and **Enable Vendors** and **Enable Colors** to choose what the lists
 
 ## In PrusaSlicer
 
-### Connect PrusaSlicer to the printer
+### Set up PrusaLink
 
-Add a physical printer for your INDX printer profile: the cog icon next to the Printer list,
-**Add physical printer**. Set the host type to **PrusaLink**, the printer's address, and its API key
-or user and password, then select it in the Printer list. The sync button (two circular arrows)
-appears next to **Filament:** in the sidebar.
+Syncing currently works only over PrusaLink, so set it up on the printer and in PrusaSlicer.
+
+**On the printer:**
+
+1. Connect the printer to your network in **Settings > Network** (**Wi-Fi** or **Ethernet**).
+2. Open **Settings > Network > PrusaLink** and make sure **Enabled** is on.
+3. Note the **User** (`maker`), the **Password** and the **IPv4 Address** on that screen.
+   **Generate Password** makes a new password if you need one.
+
+**In PrusaSlicer:**
+
+1. Select your INDX printer profile, click the cog icon next to the Printer list and choose
+   **Add physical printer**.
+2. Set **Host Type** to **PrusaLink** and **Hostname, IP or URL** to the printer's IPv4 address.
+3. Set **Authorization Type** to **HTTP digest**, **User** to `maker` and **Password** to the
+   printer's password. Click **Test** to check the connection, then **OK**.
+4. Select the new physical printer in the Printer list. The sync button (two circular arrows)
+   appears next to **Filament:** in the sidebar.
 
 ![The sync button next to Filament:](images/filament-slots-and-sync/sl-sidebar-before.jpg)
 
