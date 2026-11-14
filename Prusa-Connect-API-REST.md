@@ -1,0 +1,229 @@
+# Prusa Connect API: user REST API (`/app/*`)
+
+This is the API the Connect web app uses. Base URL: `https://connect.prusa3d.com`. Auth: `Authorization: Bearer <Prusa Account JWT>`. See [Authentication](Prusa-Connect-API-Authentication).
+
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred
+
+## Sources and how these were found
+
+**Path templates.** The web app (`connect-app@2026.44`, commit `7cd236b3`) is built with `openapi-fetch`, so even the minified bundle contains **literal OpenAPI path templates** such as `/app/printers/{printer_uuid}/queue`.
+* Every path on this page was seen that way **[O]**, unless it is marked "community".
+* Request bodies and query params are **[O]** where a call site shows them.
+* Citations like `web:api-aiH6xMA_.js` name chunks of `https://connect.prusa3d.com/assets/`. The chunk hashes change with each deploy.
+* No source maps are published.
+
+**Community material used to fill in shapes:**
+* [dcode/python-prusa-connect-sdk-client](https://github.com/dcode/python-prusa-connect-sdk-client): captured-traffic notes and an inferred OpenAPI (`data/openapi.json`).
+* [BogdanStamenovic/prusa-connect](https://github.com/BogdanStamenovic/prusa-connect)
+* [nomadsgalaxy/Prusa-Connect-Touch](https://github.com/nomadsgalaxy/Prusa-Connect-Touch)
+* [Posiitron/PrusaConnect-PrintHistoryDownloader](https://github.com/Posiitron/PrusaConnect-PrintHistoryDownloader)
+
+**Common conventions:**
+* **Pagination:** `limit` and `offset` query params. List responses include `pager:{limit,offset,total}`.
+* **Sorting:** `sort_by=+field,-field`.
+* **Errors:** `{"message":"…","code":"UNAUTHORIZED"}`-style JSON (community-reported).
+
+---
+
+## Session and user
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/app/login` | Current user, as `{user:{…}}`. Also used as an "am I logged in" probe. `web:api-aiH6xMA_.js` |
+| POST / PATCH | `/app/login` | Legacy login / user preferences **[I]** |
+| PUT | `/app/login/password` | |
+| POST | `/app/logout` | |
+| POST | `/app/register` | Called once after the first OAuth login, with Bearer only `web:jwt-DkO1I18g.js` |
+| GET | `/app/config` | **Public.** Returns `auth.backends`, the legacy `client_id`, and limits: `max_upload_size` 2147483647, `max_snapshot_size` 16000000, `max_preview_size` 4000000 |
+| GET | `/version.json` | **Public.** `{commit,version,date}` |
+
+## Printers
+
+| Method | Path | Params / body | Response / notes |
+|---|---|---|---|
+| GET | `/app/printers` | `limit`, `offset`, `team_id[]`, `group_id`, `state_include[]`, `sort_by` (`state`, `name`, `type`, `location`, `remaining_time`) | `{printers:[Printer], pager}`. The list omits `network_info` and `prusalink_api_key`. |
+| POST | `/app/printers` | `{code, name?, location?, team_id, printer_type?}` | Finishes registration using the code the printer shows ([printer protocol §3](Prusa-Connect-API-Printer-Protocol#3-registration-pregister)) |
+| GET | `/app/registrations/{code}` | | State: `NOT_FOUND` / `EXPIRED` / `COMPLETED` / `OTHER` |
+| GET | `/app/printers/{printer_uuid}` | | Printer, full detail |
+| PATCH | `/app/printers/{printer_uuid}` | Any of `name`, `location`, `team_id` (moves the printer to another team), `is_beta` | |
+| DELETE | `/app/printers/{printer_uuid}` | | |
+| GET | `/app/printer-types` | | `{printer_types:[{id:"1.4.0",type,version,subversion,name,parameters{…ranges},fw_device_type_id,support{…}}]}` |
+| GET | `/app/printers/{uuid}/supported-commands` | | `{commands:[{command,args:[{name,type,required,default,unit}],executable_from_state:[…],template,duplicates_allowed}]}`. The UI uses this to decide which controls to show. |
+| GET | `/app/printers/{uuid}/storages` | | `{storages:[{type,path,mountpoint,name,read_only,free_space,total_space}]}` |
+| GET | `/app/printers/{uuid}/telemetry` | `from`, `to`, `granularity` (s), `fields[]` (e.g. `temp_nozzle`, `temp_bed`, `fan_print`, `chamber_temp`) | Time series |
+| GET | `/app/printers/{uuid}/events` | `limit`, `offset`, `event` (`STATE_CHANGED`, `VALUE_CHANGED`, …), `from`, `to` | `{events:[{server_time,event,source,state,command,command_id,transfer_id,created}],pager}` |
+| GET | `/app/events` | | Account-wide events **[I]** |
+| GET | `/app/printers/{uuid}/firmware`, `/app/firmwares` | | Firmware status and available files **[I]** |
+| DELETE | `/app/printers/{uuid}/fingerprint` | | Clears a fingerprint-mismatch incident |
+| DELETE | `/app/printers/{uuid}/flags/{flag_name}` | | Clears a printer flag/incident |
+| GET, POST | `/app/printers/groups` | | Printer groups |
+| DELETE | `/app/printers/groups/{group_id}` | | |
+| GET | `/app/printers/groups/{group_id}/printers` | | |
+| POST, DELETE | `/app/printers/{uuid}/groups/{group_id}` | | Add a printer to a group / remove it |
+
+**Printer object, main fields [O]:**
+
+* **Identity:** `uuid`, `name`, `location`, `sn`, `team_id`, `team_name`, `groups`, `owner`
+* **State:** `printer_state`, `connect_state`, `state_reason`, `last_online`, `flags`, `disabled`
+* **Model / firmware:** `printer_type` (`"1.4.0"`), `printer_model` (`"MK4"`), `printer_type_name`, `firmware`, `prusa_link`, `sdk`, `support{current,state,release}`, `is_beta`
+* **Network:** `network_info{hostname,lan_ipv4,lan_mac,wifi_ipv4,wifi_mac,wifi_ssid}`
+* **Live values:** `temp{temp_nozzle,target_nozzle,temp_bed,target_bed,…}`, `speed`, `flow`, `axis_x/y/z`, `nozzle_diameter`, `filament{material}`, `tools{…}`, `slot`, `chamber{temp,led_intensity}`, `cover_closed`
+* **Current job:** `job_info{id,origin_id,path,display_name,hash,state,progress,time_printing,time_remaining,print_height,total_height,model_weight,weight_remaining,filament_change_in,preview_url,start}`
+* **Other:** `transfer{type,…}`, `dialog_info`, `job_queue_count`
+* **Permissions:** `rights_r/w/u`, `allowed_functionalities`
+* **Keys:** `prusalink_api_key`, `prusaconnect_api_key` (alias `slicer_token`, the key for the [OctoPrint-compatible upload shim](Prusa-Connect-API-Slicer-Integration#octoprint-compatible-upload-shim))
+
+## Commands (remote control)
+
+| Method | Path | Body / params | Notes |
+|---|---|---|---|
+| **POST** | **`/app/printers/{uuid}/commands/sync`** | query `timeout`; body `{"command":"<NAME>","kwargs":{…}}` | **What the web UI uses.** Returns `{command:{id,state:"CREATED",command,received,source:"CONNECT_USER",kwargs}, event:{event:"FINISHED",…}}`. `web:useCommandMutation-*.js` |
+| POST | `/app/printers/{uuid}/commands` | Same shape **[I]** | Asynchronous enqueue |
+| GET | `/app/printers/{uuid}/commands` | | Pending/recent commands **[I]** |
+| DELETE | `/app/printers/{uuid}/commands` | | Clear all **[I]** |
+| DELETE | `/app/printers/{uuid}/commands/{command_id}` | | Cancel one command |
+
+The web UI shows a control only when the command's `executable_from_state` (from `supported-commands`) contains the printer's current state.
+
+Command names the UI sends **[O]**:
+
+| Command | kwargs |
+|---|---|
+| `PAUSE_PRINT`, `RESUME_PRINT`, `STOP_PRINT` | `{}` |
+| `SET_PRINTER_READY`, `CANCEL_PRINTER_READY` | |
+| `MOVE` | `{feedrate, x?, y?}` |
+| `MOVE_Z`, `MOVE_E` | |
+| `HOME` | `{axis}` |
+| `DISABLE_STEPPERS` | |
+| `SET_SPEED` | `speed` (10–200) |
+| `SET_FLOW` | `flow` (10–150) |
+| `SET_NOZZLE_TEMPERATURE`, `SET_HEATBED_TEMPERATURE` | |
+| `SET_CHAMBER_TARGET_TEMP` | `chamber_target_temp` (0–90) |
+| `SET_CHAMBER_LED_INTENSITY` | `chamber.led_intensity` (0–100) |
+| `UNLOAD_FILAMENT` | `{filament, nozzle_temperature, bed_temperature, tool?}` |
+| `SET_TOOL_NOZZLE_DIAMETER` | |
+| `SET_TOOL_HIGH_FLOW` | `{tool_number, high_flow}` |
+| `SET_TOOL_HARDENED` | `{tool_number, hardened}` |
+| `CREATE_FOLDER`, `DELETE_FOLDER`, `DELETE_FILE` | `{path}` |
+| `CANCEL_OBJECT` | `{object_id}` (community) |
+| `MESH_BED_LEVELING` | |
+| `FLASH` | `{path}` (community) |
+| `STOP_TRANSFER` | |
+| `RESET_PRINTER` | |
+| `SEND_JOB_INFO` | `origin_id` |
+
+These are **Connect-level** command names. Connect turns many of them into printer-protocol commands, G-code or `SET_VALUE` before sending them to the printer **[I]**: for example, `SET_CHAMBER_TARGET_TEMP` becomes `SET_VALUE {"chamber.target_temp":…}` on Buddy. Compare with the [printer-side command list](Prusa-Connect-API-Printer-Protocol#9-commands-server--printer).
+
+```bash
+curl -X POST "https://connect.prusa3d.com/app/printers/$UUID/commands/sync" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"command":"PAUSE_PRINT","kwargs":{}}'
+```
+
+## Jobs, history and the print queue
+
+| Method | Path | Params / body | Notes |
+|---|---|---|---|
+| GET | `/app/printers/{uuid}/jobs` | `limit`, `offset`, `state[]` (default `FIN_OK`, `FIN_ERROR`, `FIN_STOPPED`, `UNKNOWN`) | `{jobs:[{id,state,progress,time_printing,time_remaining,source,ts_started,ts_ended,lifetime_id,files[],data{…}}],pager}` |
+| GET | `/app/printers/{uuid}/jobs/{job_id}` | | Includes `cancelable.objects[{id,name,polygon,canceled}]` and `file.meta` |
+| PATCH | `/app/printers/{uuid}/jobs/{job_id}` | `{reason:{tag:[…],other?}}` | Tags a failed job (see [failure tags](Prusa-Connect-API-Enums#job-states-and-tags)) |
+| DELETE | `/app/printers/{uuid}/jobs` | `{job_ids:[…], delete_all}` | |
+| GET | `/app/jobs` | `from`, `to`, `limit` | Jobs across all printers |
+| GET | `/app/printers/{uuid}/queue` | `limit`, `offset` | `{planned_jobs:[…],pager}` |
+| **POST** | **`/app/printers/{uuid}/queue`** | **A file on the printer:** `{path}`<br>**A Connect-storage file:** `{team_id, hash}`<br>Plus `set_ready` (bool), `position` (`0` = front, `-1` = last), `wait_until` (unix timestamp), `tool_mapping` | **How the web UI starts a print** (see below) |
+| GET, PATCH, DELETE | `/app/printers/{uuid}/queue/{job_id}` | PATCH takes one of `{position}`, `{condition}`, `{tool_mapping}` | A planned job has `conditions{file_in_cache,material_type,…}` |
+| DELETE | `/app/printers/{uuid}/queue` | `{job_ids:[…]}` | |
+| POST | `/app/printers/{uuid}/queue/{job_id}/retry` | | |
+| GET | `/app/queue` | `group_id`, `state_include`, `limit`, `offset`, `sort_by` | Queue across printers |
+| POST | `/printables/print` (note: no `/app`) | | Printables hand-off |
+
+**Print-dialog semantics [O]:**
+* **Print now:** `set_ready:true, position:0`
+* **Add to end of queue:** `position:-1`
+* **Schedule:** `wait_until:<ts>`
+* **Copy only:** no queue entry; use `download-queue` instead
+
+The dialog never calls `START_PRINT` directly. **[I]** The Connect server sends `START_PRINT` to the printer when the queue head is `set_ready` and the printer is `READY`/`IDLE`.
+
+## Files, uploads and transfers
+
+| Method | Path | Params / body | Notes |
+|---|---|---|---|
+| GET | `/app/printers/{uuid}/files` | `path`, `limit`, `offset` | `{files:[{type,name,display_name,path,display_path,size,hash,m_timestamp,read_only,preview_url,meta{…}}],pager}` |
+| DELETE | `/app/printers/{uuid}/files` | `{files:[…]}` | |
+| GET | `/app/teams/{team_id}/files` | `limit`, `offset` | Connect cloud storage |
+| GET, PATCH | `/app/teams/{team_id}/files/{hash}` | `printer_uuid?`, `overwrite?` | |
+| DELETE | `/app/teams/{team_id}/files/raw` | `{hashes:[…]}` | |
+| GET | `/app/teams/{team_id}/files/{hash}/raw` | | File bytes (community) |
+| **POST** | **`/app/users/teams/{team_id}/uploads`** | `{destination, filename, size, printer_uuid?}`. `destination` is a target **folder path**: the printer storage mountpoint such as `/usb`, or the current sub-folder, when `printer_uuid` is given; the storage root path for cloud-only uploads `web:AddFile-*.js` `web:ConnectStoragePage-*.js` | Returns `{id, hash, team_id, name, size, state:"INITIATED", source, path}` |
+| **PUT** | **`/app/teams/{team_id}/files/raw?upload_id={id}`** | Raw body. Web: `Upload-Size: <bytes>`. PrusaSlicer: `Content-Type: text/x.gcode` | `413` = too large; `403 FORBIDDEN_NO_SPACE_ON_CONNECT` = quota exceeded |
+| GET | `/app/users/teams/{team_id}/uploads` | `state=UPLOADING` | |
+| POST | `/app/uploads/{upload_id}/abort` | | |
+| GET, POST, PUT | `/app/printers/{uuid}/download-queue` | POST `{team_id, hash, path}` copies a cloud file to the printer; PUT `{file_id, position}` reorders | Cloud-to-printer copies |
+| DELETE | `/app/printers/{uuid}/download-queue/{file_id}` | | |
+| POST | `/app/printers/{uuid}/download-queue/{file_id}/retry` | | |
+| GET | `/app/printers/{uuid}/transfers[/{transfer_id}]` | | Transfer history. `state` includes `TRANSFERING` (sic) and `PAUSED` |
+
+### Upload a G-code and print it (end to end)
+
+```bash
+# 1. Register the upload (direct to the printer's USB, as the web app's "upload to printer" does)
+curl -X POST https://connect.prusa3d.com/app/users/teams/$TEAM/uploads \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"destination":"/usb","filename":"part.bgcode","size":123456,"printer_uuid":"'$UUID'"}'
+# → {"id":4711,"hash":"…","state":"INITIATED",…}
+
+# 2. Upload the bytes
+curl -X PUT "https://connect.prusa3d.com/app/teams/$TEAM/files/raw?upload_id=4711" \
+  -H "Authorization: Bearer $TOKEN" -H "Upload-Size: 123456" --data-binary @part.bgcode
+
+# 3. Queue it on a printer and mark the printer ready → it starts
+curl -X POST https://connect.prusa3d.com/app/printers/$UUID/queue \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"team_id":'$TEAM',"hash":"<hash from step 1>","set_ready":true,"position":0}'
+```
+
+* **Cloud-only upload:** leave out `printer_uuid`. The file then stays in Connect storage until it is queued or copied with `download-queue`.
+* **PrusaSlicer's variant:** it passes `printer_uuid`, `set_ready`, `position` and `wait_until` directly in step 1 and skips step 3 (see [Slicer integration](Prusa-Connect-API-Slicer-Integration)).
+* **Same flow elsewhere:** BogdanStamenovic/prusa-connect implements these three steps.
+* **Getting `$TEAM`:** take it from `GET /app/users/teams`, or from `team_id` on the printer.
+
+## Teams, users and notifications
+
+| Method | Path | Notes |
+|---|---|---|
+| GET, POST | `/app/users/teams` | `{teams:[{id,name,role,description,capacity,organization_id,user_count,users,invitees}]}` |
+| GET, PUT, DELETE | `/app/users/teams/{team_id}` | PUT `{name, description}` |
+| GET | `/app/users/teams/{team_id}/entities` | What blocks deleting a team |
+| GET, POST, DELETE | `/app/users/invitation/{code}` | |
+| PUT, DELETE | `/app/users/{user_id}/teams/{team_id}` | PUT `{rights_ro, rights_use, rights_rw}` |
+| GET, POST | `/app/users`; GET, PATCH, DELETE `/app/users/{user_id}` | Admin **[I]** |
+| POST, DELETE | `/app/teams/{team_id}/token` | Team token, used to pre-register printers via `prusa_printer_settings.ini` |
+| GET, POST | `/app/notifications` | GET takes `limit`, `from`, `offset`; POST marks all read |
+| GET | `/app/notifications/unseen` | `{unseen:n}` |
+| PATCH | `/app/notifications/{id}` | `{read:true}` |
+| PUT | `/app/teams/{team_id}/severity` | Notification severity |
+| GET, POST, DELETE | `/app/media[/{medium_id}]` | Notification channels: e-mail, Slack, Telegram, Discord, custom webhook |
+
+Team **ids** here are integers. GraphQL uses UUID `organizationId`; a Team carries `organization_id` to bridge the two.
+
+## Statistics
+
+`GET /app/stats/printers/{uuid}/{material_quantity|printing_not_printing|planned_tasks|jobs_success}?from=&to=`
+
+## Cameras over REST (community, legacy)
+
+The current web app manages cameras through [GraphQL](Prusa-Connect-API-GraphQL-and-MQTT). These older endpoints were captured by the community and are probably still served **[I]**:
+
+* `GET /app/cameras`
+* `GET /app/printers/{uuid}/cameras`
+* `GET /app/cameras/{camera_id}/snapshots/last?printer_uuid=` (returns image bytes)
+* `POST /app/cameras/{camera_token}/snapshots`
+* `POST /app/printers/{uuid}/camera?origin=WEB|OTHER`. This one is official, in the camera OpenAPI, with a `SESSID` cookie.
+
+## The PrusaSlicer endpoints (`/slicer/*`)
+
+`/slicer/v2/printers`, `/slicer/status`, `/slicer/login` and `/slicer/logout` are described on the [Slicer integration](Prusa-Connect-API-Slicer-Integration) page.
+
+---
+Pages: [Overview](Prusa-Connect-API) · [Authentication](Prusa-Connect-API-Authentication) · [Printer protocol](Prusa-Connect-API-Printer-Protocol) · **REST** · [GraphQL & MQTT](Prusa-Connect-API-GraphQL-and-MQTT) · [Slicer integration](Prusa-Connect-API-Slicer-Integration) · [Cameras](Prusa-Connect-API-Cameras) · [Enums](Prusa-Connect-API-Enums)
