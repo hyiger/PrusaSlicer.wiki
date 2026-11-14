@@ -1,6 +1,6 @@
 # Prusa Connect API: authentication
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
 
 Connect has several kinds of credentials:
 
@@ -9,7 +9,7 @@ Connect has several kinds of credentials:
 | **Prusa Account access token** (a JWT) | Web app, PrusaSlicer, third-party tools | `Authorization: Bearer …` on `/app/*`, `/slicer/*` and GraphQL; MQTT password | OAuth2 + PKCE at `account.prusa3d.com` |
 | **Printer token + fingerprint** | Printers | `Token` + `Fingerprint` headers on `/p/*` | `/p/register` ([printer protocol](Prusa-Connect-API-Printer-Protocol#3-registration-pregister)) |
 | **Camera token + fingerprint** | Cameras | `Token` + `Fingerprint` (+ `User-Agent`) | Connect UI / `/p/camera` ([cameras](Prusa-Connect-API-Cameras)) |
-| **Per-printer "Prusa Connect API key"** (`prusaconnect_api_key`, alias `slicer_token`) | OrcaSlicer, PrusaSlicer ≤2.9 "PrusaConnect" print host | `X-Api-Key` | Printer settings in Connect ([upload shim](Prusa-Connect-API-Slicer-Integration#octoprint-compatible-upload-shim)) |
+| **Per-printer "Prusa Connect API key"** (`prusaconnect_api_key` in the printer detail; a `slicer_token` alias reported by the community was not in a live response) | OrcaSlicer, PrusaSlicer ≤2.9 "PrusaConnect" print host | `X-Api-Key` | Printer settings in Connect ([upload shim](Prusa-Connect-API-Slicer-Integration#octoprint-compatible-upload-shim)) |
 | **Team token** | Pre-registering Buddy printers | Written into `prusa_printer_settings.ini` | `POST /app/teams/{team_id}/token` |
 | **`SESSID` cookie** (legacy) | Old server-side login | Cookie | `/app/login/prusa-auth` |
 
@@ -71,8 +71,13 @@ grant_type=refresh_token&client_id=<client_id>&refresh_token=<refresh_token>
 
 * **Refresh tokens are single-use.** Each refresh returns a new pair. A second app instance refreshing with an old token gets `invalid_grant`, according to a PrusaSlicer comment [UserAccountCommunicationTokenBase.cpp:334-339](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/src/Slic3r/Biz/UserAccount/UserAccountCommunicationTokenBase.cpp#L334-L339).
 * **When to refresh:** the web app refreshes about 60 s before `exp`. PrusaSlicer refreshes at `exp − max(lifetime/24, 10 s)`.
-* **Lifetimes:** the community reports about 1 h for the access token and about 30 days for the refresh token **[unverified]**.
-* **JWT claims** (community-reported): `jti`, `sub` (user id), `exp`, `sid`, `app` (`"connect"`), `type` (`"access"`), `connect_id`.
+* **Lifetimes [verified]:**
+  * access token: **2 hours** (7200 s);
+  * refresh token: **30 days**.
+  * Neither JWT has an `iat` claim; these were measured from `exp` immediately after a login.
+* **JWT claims [verified]:**
+  * Access token: `app` (`"connect"`), `connect_id`, `exp`, `is_employee`, `jti`, `scope` (the granted scopes, space-separated), `sid`, `sub` (integer user id), `type` (`"access"`).
+  * The refresh token is also a JWT: `app`, `exp`, `jti`, `sid`, `sub`, `type`.
 
 ### 4. Who am I
 
@@ -99,9 +104,9 @@ The web app calls `POST https://connect.prusa3d.com/app/register` (Bearer) once 
 | REST `https://connect.prusa3d.com/app/*` | `Authorization: Bearer <access_token>` |
 | PrusaSlicer endpoints `/slicer/*` | Same |
 | GraphQL `https://connect-api.prusa3d.com/graphql` | Same, plus `graphql-client-name: connect-web` (web app only) |
-| MQTT `wss://mqtt.prusa3d.com:8084/mqtt` | username = user id (`sub` / `me.id`), password = access token |
+| MQTT `wss://mqtt.prusa3d.com:8084/mqtt` | username = user id (`sub` / `me.id`), password = access token. **[verified]**: any client id is accepted |
 | Embedded webview cookie | `POST https://connect.prusa3d.com/slicer/login` with the Bearer header sets a session cookie for the web app (PrusaSlicer) |
-| Mobile gateway `https://connect-mobile-api.prusa3d.com/api/v1/*` | `Authorization` header; community tools report that the web JWT works **[I]** |
+| Mobile gateway `https://connect-mobile-api.prusa3d.com/api/v1/*` | `Authorization` header. Community tools report that the web JWT works **[I]**; a check from the Connect page in a browser was blocked by CORS, so this is still unverified |
 
 * **Optional headers:** `X-Request-Source` and `X-Client-Version` are supported by the web app's middleware but not set by it **[O]**.
 * **The web app's own storage:** `localStorage['auth.access_token']`, `localStorage['auth.refresh_token']`, and a cookie `auth.access_token=<jwt>; path=/`. Some community tools tell users to copy the token from there.

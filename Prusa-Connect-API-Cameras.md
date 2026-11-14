@@ -7,7 +7,7 @@ Cameras are the only part of Connect that Prusa documents publicly:
 
 This page summarizes those docs and adds what the open-source clients and the web app show beyond them.
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
 
 ## Three ways a camera gets a token
 

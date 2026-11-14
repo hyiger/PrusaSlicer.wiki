@@ -2,7 +2,7 @@
 
 This is the API the Connect web app uses. Base URL: `https://connect.prusa3d.com`. Auth: `Authorization: Bearer <Prusa Account JWT>`. See [Authentication](Prusa-Connect-API-Authentication).
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
 
 ## Sources and how these were found
 
@@ -41,18 +41,18 @@ This is the API the Connect web app uses. Base URL: `https://connect.prusa3d.com
 
 | Method | Path | Params / body | Response / notes |
 |---|---|---|---|
-| GET | `/app/printers` | `limit`, `offset`, `team_id[]`, `group_id`, `state_include[]`, `sort_by` (`state`, `name`, `type`, `location`, `remaining_time`) | `{printers:[Printer], pager}`. The list omits `network_info` and `prusalink_api_key`. |
+| GET | `/app/printers` | `limit`, `offset`, `team_id[]`, `group_id`, `state_include[]`, `sort_by` (`state`, `name`, `type`, `location`, `remaining_time`) | `{printers:[Printer], pager:{limit,offset,total,sort_by}}`. **[verified]** The list omits the secrets and some detail fields (see below), and adds `disabled`, `job_queue_count`, `printer_type_compatible`. |
 | POST | `/app/printers` | `{code, name?, location?, team_id, printer_type?}` | Finishes registration using the code the printer shows ([printer protocol §3](Prusa-Connect-API-Printer-Protocol#3-registration-pregister)) |
 | GET | `/app/registrations/{code}` | | State: `NOT_FOUND` / `EXPIRED` / `COMPLETED` / `OTHER` |
 | GET | `/app/printers/{printer_uuid}` | | Printer, full detail |
 | PATCH | `/app/printers/{printer_uuid}` | Any of `name`, `location`, `team_id` (moves the printer to another team), `is_beta` | |
 | DELETE | `/app/printers/{printer_uuid}` | | |
-| GET | `/app/printer-types` | | `{printer_types:[{id:"1.4.0",type,version,subversion,name,parameters{…ranges},fw_device_type_id,support{…}}]}` |
-| GET | `/app/printers/{uuid}/supported-commands` | | `{commands:[{command,args:[{name,type,required,default,unit}],executable_from_state:[…],template,duplicates_allowed}]}`. The UI uses this to decide which controls to show. |
-| GET | `/app/printers/{uuid}/storages` | | `{storages:[{type,path,mountpoint,name,read_only,free_space,total_space}]}` |
+| GET | `/app/printer-types` | | `{printer_types:[{id:"1.4.0",type,version,subversion,name,parameters{…ranges},decision_maker,max_filename,fw_device_type_id,support{…}}]}`. **[verified]** 21 types are returned (see [enums](Prusa-Connect-API-Enums#printer-types)). |
+| GET | `/app/printers/{uuid}/supported-commands` | | `{commands:[{command,args:[{name,type,required,unit,…}],description,executable_from_state:[…],duplicates_allowed}]}`. The UI uses this to decide which controls to show. **[verified]**: [full list for a CORE One INDX below](#supported-commands-live-example) |
+| GET | `/app/printers/{uuid}/storages` | | **[verified]** `{storages:[{mountpoint,name,free_space,type,is_sfn,read_only,file_count}]}`, e.g. `type:"USB"` on Buddy printers |
 | GET | `/app/printers/{uuid}/telemetry` | `from`, `to`, `granularity` (s), `fields[]` (e.g. `temp_nozzle`, `temp_bed`, `fan_print`, `chamber_temp`) | Time series |
 | GET | `/app/printers/{uuid}/events` | `limit`, `offset`, `event` (`STATE_CHANGED`, `VALUE_CHANGED`, …), `from`, `to` | `{events:[{server_time,event,source,state,command,command_id,transfer_id,created}],pager}` |
-| GET | `/app/events` | | Account-wide events **[I]** |
+| GET | `/app/events` | | **[verified]** Not an event log: a catalog of the 26 event types, `[{event, desc}]` (see [enums](Prusa-Connect-API-Enums#events-and-sources)) |
 | GET | `/app/printers/{uuid}/firmware`, `/app/firmwares` | | Firmware status and available files **[I]** |
 | DELETE | `/app/printers/{uuid}/fingerprint` | | Clears a fingerprint-mismatch incident |
 | DELETE | `/app/printers/{uuid}/flags/{flag_name}` | | Clears a printer flag/incident |
@@ -71,7 +71,17 @@ This is the API the Connect web app uses. Base URL: `https://connect.prusa3d.com
 * **Current job:** `job_info{id,origin_id,path,display_name,hash,state,progress,time_printing,time_remaining,print_height,total_height,model_weight,weight_remaining,filament_change_in,preview_url,start}`
 * **Other:** `transfer{type,…}`, `dialog_info`, `job_queue_count`
 * **Permissions:** `rights_r/w/u`, `allowed_functionalities`
-* **Keys:** `prusalink_api_key`, `prusaconnect_api_key` (alias `slicer_token`, the key for the [OctoPrint-compatible upload shim](Prusa-Connect-API-Slicer-Integration#octoprint-compatible-upload-shim))
+* **Keys:** `prusalink_api_key`, `prusaconnect_api_key` (the key for the [OctoPrint-compatible upload shim](Prusa-Connect-API-Slicer-Integration#octoprint-compatible-upload-shim)), and `api_key`
+
+**List vs. detail [verified]:**
+* **Detail only:** `GET /app/printers/{uuid}` returns these fields, which the list does not:
+  * the secrets: `api_key`, `prusaconnect_api_key`, `prusalink_api_key`;
+  * identity and network: `sn`, `network_info`, `organization_id`, `owner`, `groups`, `flags`;
+  * live values: `axis_x`, `axis_y`, `chamber`, `flow`, `inaccurate_estimates`, `sheet_settings`, `state`, `time_delta`;
+  * model and firmware: `fw_printer_type`, `support`, `is_beta`, `decision_maker`;
+  * other: `appendix`, `max_filename`, `printable_extension`.
+* **List only:** `disabled`, `job_queue_count`, `printer_type_compatible`.
+* **`printer_model`** is the slicer-style "legacy" id (e.g. `COREONE_INDX8T` for an 8-tool INDX), and `printer_type` / `fw_printer_type` hold the numeric id (`7.10.0`).
 
 ## Commands (remote control)
 
@@ -79,7 +89,7 @@ This is the API the Connect web app uses. Base URL: `https://connect.prusa3d.com
 |---|---|---|---|
 | **POST** | **`/app/printers/{uuid}/commands/sync`** | query `timeout`; body `{"command":"<NAME>","kwargs":{…}}` | **What the web UI uses.** Returns `{command:{id,state:"CREATED",command,received,source:"CONNECT_USER",kwargs}, event:{event:"FINISHED",…}}`. `web:useCommandMutation-*.js` |
 | POST | `/app/printers/{uuid}/commands` | Same shape **[I]** | Asynchronous enqueue |
-| GET | `/app/printers/{uuid}/commands` | | Pending/recent commands **[I]** |
+| GET | `/app/printers/{uuid}/commands` | | **[verified]** `{commands:[…]}`, the pending-command list (empty when nothing is queued) |
 | DELETE | `/app/printers/{uuid}/commands` | | Clear all **[I]** |
 | DELETE | `/app/printers/{uuid}/commands/{command_id}` | | Cancel one command |
 
@@ -112,7 +122,59 @@ Command names the UI sends **[O]**:
 | `RESET_PRINTER` | |
 | `SEND_JOB_INFO` | `origin_id` |
 
-These are **Connect-level** command names. Connect turns many of them into printer-protocol commands, G-code or `SET_VALUE` before sending them to the printer **[I]**: for example, `SET_CHAMBER_TARGET_TEMP` becomes `SET_VALUE {"chamber.target_temp":…}` on Buddy. Compare with the [printer-side command list](Prusa-Connect-API-Printer-Protocol#9-commands-server--printer).
+These are **Connect-level** command names. Connect turns many of them into printer-protocol commands, G-code or `SET_VALUE` before sending them to the printer. **[verified]** The argument names of the per-property commands are literally the firmware's `SET_VALUE` keys: for example, `SET_CHAMBER_LED_INTENSITY` takes `chamber.led_intensity`, and `SET_TOOL_HIGH_FLOW` takes `tool_number` + `high_flow`, which becomes `tools.N.high_flow`. Compare with the [printer-side command list](Prusa-Connect-API-Printer-Protocol#9-commands-server--printer).
+
+### Supported commands (live example)
+
+**[verified]** `GET /app/printers/{uuid}/supported-commands` for a **CORE One INDX** (November 2026) returned 48 entries. The list depends on the printer type and firmware; for example, `SET_CHAMBER_TARGET_TEMP` is offered by the web app for other models but was not in this list.
+
+| Command | Args (`?` = optional) | Allowed in states |
+|---|---|---|
+| `PAUSE_PRINT` | – | PRINTING |
+| `RESUME_PRINT` | – | PAUSED |
+| `STOP_PRINT` | – | PAUSED, PRINTING, ATTENTION |
+| `START_PRINT` | `path:string`, `tool_mapping:object?` | IDLE, READY, FINISHED, STOPPED |
+| `SET_PRINTER_READY` | – | STOPPED, IDLE, FINISHED, READY |
+| `CANCEL_PRINTER_READY` | – | READY |
+| `CANCEL_OBJECT` | `object_id:integer` | PRINTING, PAUSED |
+| `MOVE` | `feedrate:integer[mm/min]`, `x:number?[mm]`, `y:number?[mm]` | IDLE, PAUSED, FINISHED, STOPPED, READY |
+| `MOVE_Z` | `feedrate:integer[mm/min]`, `distance:number[mm]` | same as MOVE |
+| `MOVE_E` | `feedrate:integer[mm/min]`, `length:number` | same as MOVE |
+| `HOME` | `axis:string` | IDLE, READY, MANIPULATING |
+| `DISABLE_STEPPERS` | – | IDLE, PAUSED, FINISHED, STOPPED, READY |
+| `MESH_BED_LEVELING` | – | IDLE, READY |
+| `BEEP` | – | IDLE, PAUSED, FINISHED, STOPPED, READY, MANIPULATING |
+| `SET_NOZZLE_TEMPERATURE` | `nozzle_temperature:integer[°C]` | IDLE, PAUSED, FINISHED, STOPPED, PRINTING, READY |
+| `SET_HEATBED_TEMPERATURE` | `bed_temperature:integer[°C]` | same, plus MANIPULATING |
+| `SET_SPEED` | `speed:integer[%]` | IDLE, PAUSED, FINISHED, STOPPED, PRINTING, READY |
+| `SET_FLOW` | `flow:integer[%]` | same as SET_SPEED |
+| `LOAD_FILAMENT` | `filament:string?` | IDLE, READY, PAUSED, STOPPED, FINISHED |
+| `UNLOAD_FILAMENT` | `tool:integer?` | same as LOAD_FILAMENT |
+| `SET_TOOL_NOZZLE_DIAMETER` | `tool_number:integer`, `nozzle_diameter:number` | any except ERROR/UNKNOWN |
+| `SET_TOOL_HIGH_FLOW` | `tool_number:integer`, `high_flow:boolean` | any except ERROR/UNKNOWN |
+| `SET_TOOL_HARDENED` | `tool_number:integer`, `hardened:boolean` | any except ERROR/UNKNOWN |
+| `SET_CHAMBER_LED_INTENSITY` | `chamber.led_intensity:integer[%]` | any except ERROR/UNKNOWN |
+| `SET_ADDON_POWER` | `addon_power:boolean` | any except ERROR/UNKNOWN |
+| `SET_ENCLOSURE_ENABLED`, `SET_ENCLOSURE_PRINTING_FILTRATION`, `SET_ENCLOSURE_POSTPRINT` | the matching `enclosure_*:boolean` | any except ERROR/UNKNOWN |
+| `SET_ENCLOSURE_POSTPRINT_FILTRATION_TIME` | `enclosure_postprint_filtration_time:integer` | any except ERROR/UNKNOWN |
+| `SET_HOSTNAME` | `hostname:string` | any except ERROR/UNKNOWN |
+| `CREATE_FOLDER`, `DELETE_FOLDER`, `DELETE_FILE` | `path:string` | any except UNKNOWN |
+| `SEND_INFO` | – | any |
+| `SEND_STATE_INFO` | – | any except UNKNOWN |
+| `SEND_JOB_INFO` | `job_id:integer` | any except UNKNOWN |
+| `SEND_FILE_INFO` | `path:string` | any except UNKNOWN |
+| `SEND_TRANSFER_INFO` | `transfer_id:integer` | any except UNKNOWN |
+| `START_CONNECT_DOWNLOAD` | `team_id:integer`, `hash:string`, `path:string`, `filename:string?`, `source:string?` | any except ERROR/UNKNOWN |
+| `START_ENCRYPTED_DOWNLOAD` | `team_id:integer`, `hash:string`, `path:string`, `filename:string?`, `iv:string?[hex]`, `key:string?[hex]`, `orig_size:integer?` | any except ERROR/UNKNOWN |
+| `STOP_TRANSFER` | – | any except UNKNOWN |
+| `DIALOG_ACTION` | `dialog_id:integer`, `button:string` | any except UNKNOWN |
+| `FLASH` | `path:string?` | IDLE, READY, STOPPED, FINISHED |
+| `UPGRADE` | `path:string?` | IDLE, READY, STOPPED, FINISHED |
+| `SET_TOKEN` | `token:string` | any |
+| `RESET` | – | any except ERROR/UNKNOWN |
+| `RESET_PRINTER` | – | any except UNKNOWN |
+
+"Any" means all of IDLE, BUSY, READY, PRINTING, PAUSED, FINISHED, STOPPED, ATTENTION, ERROR, MANIPULATING and UNKNOWN. Each entry also has `description` and `duplicates_allowed`; the latter is `true` for `BEEP`, `MOVE*`, `DISABLE_STEPPERS`, `SET_SPEED`, `SET_FLOW` and the temperature setters.
 
 ```bash
 curl -X POST "https://connect.prusa3d.com/app/printers/$UUID/commands/sync" \
@@ -151,10 +213,10 @@ The dialog never calls `START_PRINT` directly. **[I]** The Connect server sends 
 |---|---|---|---|
 | GET | `/app/printers/{uuid}/files` | `path`, `limit`, `offset` | `{files:[{type,name,display_name,path,display_path,size,hash,m_timestamp,read_only,preview_url,meta{…}}],pager}` |
 | DELETE | `/app/printers/{uuid}/files` | `{files:[…]}` | |
-| GET | `/app/teams/{team_id}/files` | `limit`, `offset` | Connect cloud storage |
+| GET | `/app/teams/{team_id}/files` | `limit`, `offset` | Connect cloud storage. **[verified]** `{files, pager, total, total_files, total_snapshots, capacity}`; each file has `type, name, display_name, size, hash, team_id, upload_id, uploaded, meta, preview_url, preview_mimetype`. `hash` is a 28-character base64url string, the same size as the firmware's hash buffer. |
 | GET, PATCH | `/app/teams/{team_id}/files/{hash}` | `printer_uuid?`, `overwrite?` | |
 | DELETE | `/app/teams/{team_id}/files/raw` | `{hashes:[…]}` | |
-| GET | `/app/teams/{team_id}/files/{hash}/raw` | | File bytes (community) |
+| GET | `/app/teams/{team_id}/files/{hash}/raw` | | File bytes. **[verified]** `200`, `Content-Type: application/gcode+binary` for a `.bgcode`, with `Content-Length` |
 | **POST** | **`/app/users/teams/{team_id}/uploads`** | `{destination, filename, size, printer_uuid?}`. `destination` is a target **folder path**: the printer storage mountpoint such as `/usb`, or the current sub-folder, when `printer_uuid` is given; the storage root path for cloud-only uploads `web:AddFile-*.js` `web:ConnectStoragePage-*.js` | Returns `{id, hash, team_id, name, size, state:"INITIATED", source, path}` |
 | **PUT** | **`/app/teams/{team_id}/files/raw?upload_id={id}`** | Raw body. Web: `Upload-Size: <bytes>`. PrusaSlicer: `Content-Type: text/x.gcode` | `413` = too large; `403 FORBIDDEN_NO_SPACE_ON_CONNECT` = quota exceeded |
 | GET | `/app/users/teams/{team_id}/uploads` | `state=UPLOADING` | |
@@ -213,7 +275,7 @@ Team **ids** here are integers. GraphQL uses UUID `organizationId`; a Team carri
 
 ## Cameras over REST (community, legacy)
 
-The current web app manages cameras through [GraphQL](Prusa-Connect-API-GraphQL-and-MQTT). These older endpoints were captured by the community and are probably still served **[I]**:
+The current web app manages cameras through [GraphQL](Prusa-Connect-API-GraphQL-and-MQTT). These older endpoints were captured by the community. **[verified]** `GET /app/cameras` and `GET /app/printers/{uuid}/cameras` still return `200` with `{cameras, pager}`; the rest were not tested:
 
 * `GET /app/cameras`
 * `GET /app/printers/{uuid}/cameras`

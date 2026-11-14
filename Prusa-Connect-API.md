@@ -9,7 +9,7 @@ Prusa does not publish an API for [Prusa Connect](https://connect.prusa3d.com). 
 > **Caveats**
 > * This is an **unofficial, reverse-engineered** reference, current as of **November 2026** (web app `connect-app@2026.44`). Prusa can change any of it without notice.
 > * The Connect Terms of Use forbid scraping and overloading the service. Poll gently, prefer MQTT for live data, and don't hammer `/app/*`.
-> * **[O]** marks something read literally from source code or docs. **[I]** marks an inference. Every [O] claim links to the exact line it came from.
+> * **[O]** marks something read literally from source code or docs. **[I]** marks an inference. **[verified]** marks something confirmed by a read-only call against a live account. Every [O] claim links to the exact line it came from.
 
 ## Pages
 
@@ -81,5 +81,32 @@ Prusa does not publish an API for [Prusa Connect](https://connect.prusa3d.com). 
 * **Web app:** its static JS chunks were downloaded without logging in and only grepped. It uses `openapi-fetch`, so the bundle still contains literal OpenAPI path templates.
 * **Public endpoints:** the only unauthenticated requests made were `/version.json`, `/environment.js` and `/app/config`. No authenticated API calls were made.
 * **Verification:** independent checkers re-read the cited source for the PrusaSlicer claims, and samples of the other claims were spot-checked against the source.
+* **Live check:** in November 2026 the inferred claims were tested against a live account with one CORE One INDX printer.
+  * Every call was read-only `GET`s plus a read-only GraphQL query and an MQTT subscription to that account's own printer. Nothing was uploaded, commanded or changed.
+  * No identifiers from the account are published here.
+
+## What the live check confirmed and changed
+
+| Claim | Result |
+|---|---|
+| Access-token lifetime "about 1 h" (community) | **Corrected:** 2 h. Refresh token: 30 days. The access JWT carries `scope`, `is_employee`, `connect_id`, `sid`, `sub` |
+| `/slicer/v2/printers` root shape | Object `{printers:[…]}` |
+| `/slicer/v1/printers`, `/slicer/status` (PrusaSlicer 2.9) | Still served |
+| `GET /app/printers/{uuid}/commands` | The pending-command list |
+| `GET /app/events` "account events" | **Corrected:** it is a catalog of 26 event types |
+| Legacy `/app/cameras` endpoints | Still served |
+| List vs. detail printer fields | The list omits `network_info` and all API keys; the detail adds them plus `sn`, `fw_printer_type`, … |
+| Connect commands map onto firmware `SET_VALUE` keys | Confirmed by `supported-commands` argument names (e.g. `chamber.led_intensity`) |
+| GraphQL introspection | **Disabled** |
+| MQTT auth and payloads | Works with any client id; all values retained; plain-string payloads. **New:** `data/tools/active`; v2 job topics are keyed by job UUID |
+| OctoPrint shim `/api/version` | `{"text":"OctoPrint 1.1.0","api":"0.1"}`, no `capabilities`; `401` without the key |
+| `5.1.0` collision (XL dev kit vs. SL1) | Connect's type list maps `5.1.0` to SL1. iX and CORE One L INDX are absent from `/app/printer-types` |
+| Team file hash | 28-character base64url; raw download is `application/gcode+binary` |
+
+**Still unverified:**
+* the mobile gateway, which CORS blocks from the browser;
+* MQTT ACLs, deliberately not probed;
+* whether the PrusaSlicer client's `basic_info`-only token works on `/app/*`;
+* any server-side behaviour that would need a write, such as queue auto-start and command re-delivery.
 
 Corrections are welcome; please cite a source line or a captured request.

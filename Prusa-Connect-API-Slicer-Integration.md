@@ -7,7 +7,7 @@ This page covers how PrusaSlicer and OrcaSlicer talk to Connect:
 * how Connect printers are matched to slicer presets;
 * the OctoPrint-compatible upload shim.
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
 
 **Versions read:**
 * **PrusaSlicer 3.0.0-alpha14** (`master`). The code is in `src/slic3r-shared*`. The old `src/slic3r/` tree is still in the repository but is not built.
@@ -67,7 +67,12 @@ All take `Authorization: Bearer <Account JWT>`.
 * during the Welcome-dialog printer sync;
 * whenever MQTT signals `…/tools/+/mpi/changed`.
 
-The response root is `{"printers":[…]}`; the client also accepts `[{"printers":[…]}]`. Example, trimmed from a test fixture (an MK4 with an MMU3) [printer_6.json](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/test/data/hw_config_connect/printer_6.json):
+The response root is `{"printers":[…]}`; the client also accepts `[{"printers":[…]}]`. **[verified]** The live server returns the object form.
+
+**[verified]** A live CORE One INDX printer object has the keys `uuid`, `name`, `connect_state`, `model` (`COREONE_INDX`), `base_model` (`COREONE_INDX`), `tool_count` (8), `legacy_printer_model` (`COREONE_INDX8T`, a single string), `supported_printer_models` and `tools`.
+* `tools` has keys `"0"`…`"7"`, each with `class:"FFF"`, `type:"PRINT_HEAD"`, `features{nozzle_diameter,nozzle_high_flow,nozzle_hardened}`, `telemetry`, and `material_package_instance{class,dynamic_data,package,is_from_nfc}`.
+
+Example, trimmed from a test fixture (an MK4 with an MMU3) [printer_6.json](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/test/data/hw_config_connect/printer_6.json):
 
 ```json
 {"printers": [{
@@ -108,6 +113,9 @@ The `material_package_instance` structure matches what Buddy firmware sends in i
   * fallbacks `nozzle_diameter` and `filament.material`.
 * **`/slicer/status`** returns `[{"printer_uuid":"…","printer_state":"IDLE"}]`. 2.9.7 polls it every 10 s while the window is active; the `connect_polling` app setting turns this off [UserAccountCommunication.cpp:578-641](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.7/src/slic3r/GUI/UserAccountCommunication.cpp#L578-L641).
 * **Still in 3.0 but unused:** both URLs are still defined, but 3.0 never calls `/slicer/status`.
+* **[verified] Both still work in production (November 2026):**
+  * `/slicer/v1/printers` returns `{printers:[{uuid, connect_state, printer_model, supported_printer_models, tools}]}`. `printer_model` is the legacy id (e.g. `COREONE_INDX8T`), and the tools are keyed `"1"`…`"8"` with `nozzle_diameter, material, high_flow, hardened`.
+  * `/slicer/status` returns a bare array `[{printer_uuid, printer_state}]`.
 
 ### `POST /slicer/login` (webview session)
 
@@ -283,6 +291,9 @@ Users:
 
 Sources: [OctoPrint.cpp:1073-1155](https://github.com/OrcaSlicer/OrcaSlicer/blob/d0ca537ebe36ed21a99a656720dacf3aae859e37/src/slic3r/Utils/OctoPrint.cpp#L1073-L1155), [OctoPrint.hpp:107-119](https://github.com/OrcaSlicer/OrcaSlicer/blob/d0ca537ebe36ed21a99a656720dacf3aae859e37/src/slic3r/Utils/OctoPrint.hpp#L107-L119), [OctoPrint.cpp](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.7/src/slic3r/Utils/OctoPrint.cpp).
 
+* **[verified]** `GET /api/version` with a printer's `prusaconnect_api_key` returns `200` and `{"api":"0.1","server":…,"text":"OctoPrint 1.1.0","note":…}`.
+  * It reports **no `capabilities`**, so slicers fall back to the multipart `POST /api/files/local` path.
+  * Without the key it returns `401`.
 * **HTTP Digest:** OrcaSlicer notes that Connect does **not** allow it here; only the API key works.
 * **Upload-and-print prompt:** Orca asks "Is the printer ready? Is the print sheet in place, empty and clean?" before an upload-and-print [Plater.cpp:21604-21609](https://github.com/OrcaSlicer/OrcaSlicer/blob/d0ca537ebe36ed21a99a656720dacf3aae859e37/src/slic3r/GUI/Plater.cpp#L21604-L21609), which suggests `to_print` also marks the printer ready **[I]**.
 
