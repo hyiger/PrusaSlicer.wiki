@@ -1,13 +1,13 @@
 # Prusa Connect API: authentication
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account, **[S]** consistent with Prusa's self-hosted Connect server source ([prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect) v0.1.0-beta.1)
 
 Connect has several kinds of credentials:
 
 | Credential | Used by | Sent as | Where it comes from |
 |---|---|---|---|
 | **Prusa Account access token** (a JWT) | Web app, PrusaSlicer, third-party tools | `Authorization: Bearer …` on `/app/*`, `/slicer/*` and GraphQL; MQTT password | OAuth2 + PKCE at `account.prusa3d.com` |
-| **Printer token + fingerprint** | Printers | `Token` + `Fingerprint` headers on `/p/*` | `/p/register` ([printer protocol](Prusa-Connect-API-Printer-Protocol#3-registration-pregister)) |
+| **Printer token + fingerprint** | Printers | `Token` + `Fingerprint` headers on `/p/*`. Buddy firmware sends both on `GET /p/ws` **[S]** ([printer-configuration.md:24-35](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/src/content/docs/printer-configuration.md?plain=1#L24-L35)) | `/p/register` ([printer protocol](Prusa-Connect-API-Printer-Protocol#3-registration-pregister)). The `prusa_printer_settings.ini` that Connect offers in each printer's settings also holds it, in `[service::connect]` **[S]** ([printer-configuration.md:137-140](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/src/content/docs/printer-configuration.md?plain=1#L137-L140)) |
 | **Camera token + fingerprint** | Cameras | `Token` + `Fingerprint` (+ `User-Agent`) | Connect UI / `/p/camera` ([cameras](Prusa-Connect-API-Cameras)) |
 | **Per-printer "Prusa Connect API key"** (`prusaconnect_api_key` in the printer detail; a `slicer_token` alias reported by the community was not in a live response) | OrcaSlicer, PrusaSlicer ≤2.9 "PrusaConnect" print host | `X-Api-Key` | Printer settings in Connect ([upload shim](Prusa-Connect-API-Slicer-Integration#octoprint-compatible-upload-shim)) |
 | **Team token** | Pre-registering Buddy printers | Written into `prusa_printer_settings.ini` | `POST /app/teams/{team_id}/token` |
@@ -78,6 +78,8 @@ grant_type=refresh_token&client_id=<client_id>&refresh_token=<refresh_token>
 * **JWT claims [verified]:**
   * Access token: `app` (`"connect"`), `connect_id`, `exp`, `is_employee`, `jti`, `scope` (the granted scopes, space-separated), `sid`, `sub` (integer user id), `type` (`"access"`).
   * The refresh token is also a JWT: `app`, `exp`, `jti`, `sid`, `sub`, `type`.
+* **Signing [S]:** Prusa's self-hosted server describes the Prusa Account token as an RS256 JWT, checked offline against the issuer's published JSON Web Key Set ([extensions.md:170](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/src/content/docs/extensions.md?plain=1#L170)). It names no issuer or key-set URL. The same verifier expects claims the live token lacks (next bullet), so treat the algorithm as Prusa's description, not as checked against a real token.
+* **Claims mismatch [I]:** that server's `prusa-account` verifier requires `iss` and `exp`, reads `sub` as a string, and optionally checks `aud`, `nbf` and `iat` ([token.go:16-27](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/adapters/auth/prusaaccount/token.go#L16-L27), [token.go:60-74](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/adapters/auth/prusaaccount/token.go#L60-L74)). The live access token above has no `iss` and an integer `sub`, so that verifier would refuse it. Prusa's docs say the real Prusa Account integration lives in a private repository ([human-auth.md:357-359](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/src/content/docs/human-auth.md?plain=1#L357-L359)), so the live result stands.
 
 ### 4. Who am I
 
@@ -109,7 +111,7 @@ The web app calls `POST https://connect.prusa3d.com/app/register` (Bearer) once 
 | Mobile gateway `https://connect-mobile-api.prusa3d.com/api/v1/*` | `Authorization` header. Community tools report that the web JWT works **[I]**; a check from the Connect page in a browser was blocked by CORS, so this is still unverified |
 
 * **Optional headers:** `X-Request-Source` and `X-Client-Version` are supported by the web app's middleware but not set by it **[O]**.
-* **The web app's own storage:** `localStorage['auth.access_token']`, `localStorage['auth.refresh_token']`, and a cookie `auth.access_token=<jwt>; path=/`. Some community tools tell users to copy the token from there.
+* **The web app's own storage:** `localStorage['auth.access_token']`, `localStorage['auth.refresh_token']`, and a cookie `auth.access_token=<jwt>; path=/`. Prusa's self-hosted server also names `auth.access_token` as the cookie the Connect web client keeps its Prusa Account token in **[S]** ([principals.go:21-26](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/internal/platform/auth/session/principals.go#L21-L26)). Some community tools tell users to copy the token from there.
 
 Minimal Python sketch of the PKCE flow, using the PrusaSlicer client:
 

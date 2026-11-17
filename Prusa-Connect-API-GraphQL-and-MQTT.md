@@ -6,13 +6,13 @@ The newer Connect features use two channels next to REST:
 
 Both accept the same Prusa Account JWT as REST.
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account, **[S]** consistent with Prusa's self-hosted Connect server source ([prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect) v0.1.0-beta.1)
 
 ---
 
 ## GraphQL
 
-**Endpoint:** `POST https://connect-api.prusa3d.com/graphql`. It can be overridden in PrusaSlicer with `PRUSA_CONNECT_API_URL` [ServiceConfig.hpp:49](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/include/Slic3r/Biz/Network/ServiceConfig.hpp#L49).
+**Endpoint:** `POST https://connect-api.prusa3d.com/graphql`. It can be overridden in PrusaSlicer with `PRUSA_CONNECT_API_URL` [ServiceConfig.hpp:49](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/include/Slic3r/Biz/Network/ServiceConfig.hpp#L49). **[S]** Prusa's self-hosted server reserves the same path, `/graphql`, and says the cloud's own integrations post to it ([config.yaml:479-481](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/config/config.yaml?plain=1#L479-L481)).
 
 **Headers:**
 
@@ -24,7 +24,7 @@ graphql-client-name: connect-web        # sent by the web app; PrusaSlicer omits
 
 **Conventions [O]:**
 * Lists are Relay connections: `edges { node }`, `pageInfo { hasNextPage endCursor }`, and `first` / `after` arguments.
-* Errors come back with HTTP 200, either as union members (`... on ConnectError { message }`, `CameraServiceError`, `AuthorizationServiceError { errorCode message translationKey }`) or in a top-level `errors[]`.
+* Errors come back with HTTP 200, either as union members (`... on ConnectError { message }`, `CameraServiceError`, `AuthorizationServiceError { errorCode message translationKey }`) or in a top-level `errors[]`. **[S]** for `ConnectError`: a design record of Prusa's self-hosted server describes a `ConnectError` inside `data` as the cloud's error shape ([ADR-20260910-cqq:83-85](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/decisions/20260910-cqq-graphql-and-the-old-schemas-are-modules.md?plain=1#L83-L85)).
 * On a 401 the web app refreshes the token once and retries.
 * IDs differ from REST. GraphQL uses UUID `organizationId` and `printerId`; REST uses integer `team_id` and `printer_uuid`. A REST team object carries `organization_id` to bridge the two.
 
@@ -63,7 +63,7 @@ Response: `data.warehouse.favoriteMaterials[].material.uuid`. **[I]** These UUID
 
 **Schema introspection is disabled [verified].** A `{ __schema { … } }` query returns HTTP 200 with `errors[]`: "GraphQL introspection has been disabled, but the requested query contained the field "__schema"". The schema can only be reconstructed from the operations the clients send.
 
-**[verified]** The favourite-materials query above works with a Connect web-app token, without the `graphql-client-name` header being required.
+**[verified]** The favorite-materials query above works with a Connect web-app token, without the `graphql-client-name` header being required.
 
 ---
 
@@ -119,6 +119,7 @@ Payloads are plain strings or numbers, not JSON, except `dialog`.
 
 * **Subscribing:** the web app subscribes with `v1/devices/printers/{uuid}/data/#`. PrusaSlicer subscribes to `…/data/state` and `…/data/tools/+/mpi/changed` for every printer it knows about.
 * **Fallback:** if no message arrives for more than 30 s, the web app falls back to polling REST.
+* **Naming [S]:** Prusa's own earlier local Connect server published under the same `v1/devices/printers/{uuid}/` names: `data/online`, `data/state`, `data/speed`, `data/axis-x`/`-y`/`-z`, `data/temp/heatbed/{current,target}`, `data/temp/chamber/current`, `data/job-progress`, `data/blocking-reasons`, `dialog` (JSON with the same six fields) and `jobs/{job_id}/data/state`, which it described as compatible with Connect's job topics ([shipping-asyncapi.yaml:1-18](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/adapters/events/mqtt/testdata/shipping-asyncapi.yaml?plain=1#L1-L18), [shipping-asyncapi.yaml:379-448](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/adapters/events/mqtt/testdata/shipping-asyncapi.yaml?plain=1#L379-L448)). It also had printer-wide `data/material` and `data/temp/nozzle/…` topics, and the current docs call the `v1/` names the Prusa Connect naming convention ([mqtt-overview.md:23-25](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/src/content/docs/mqtt-overview.md?plain=1#L23-L25), [mqtt-overview.md:125-128](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/src/content/docs/mqtt-overview.md?plain=1#L125-L128)). This backs the names only, not the cloud's retained flags, payloads or ACLs.
 
 **Unknown:** whether the broker's ACLs limit subscriptions to printers the token's user can see. This was deliberately not probed. **[I]** Nothing indicates a write path; it looks subscribe-only for clients.
 

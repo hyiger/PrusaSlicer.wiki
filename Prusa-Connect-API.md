@@ -9,7 +9,7 @@ Prusa does not publish an API for [Prusa Connect](https://connect.prusa3d.com). 
 > **Caveats**
 > * This is an **unofficial, reverse-engineered** reference, current as of **November 2026** (web app `connect-app@2026.44`). Prusa can change any of it without notice.
 > * The Connect Terms of Use forbid scraping and overloading the service. Poll gently, prefer MQTT for live data, and don't hammer `/app/*`.
-> * **[O]** marks something read literally from source code or docs. **[I]** marks an inference. **[verified]** marks something confirmed by a read-only call against a live account. Every [O] claim links to the exact line it came from.
+> * **[O]** marks something read literally from source code or docs. **[I]** marks an inference. **[verified]** marks something confirmed by a read-only call against a live account. **[S]** marks something consistent with Prusa's self-hosted Connect server source (see [below](#cross-check-against-the-self-hosted-server)). Every [O] and [S] claim links to the exact line it came from.
 
 ## Pages
 
@@ -63,6 +63,7 @@ Prusa does not publish an API for [Prusa Connect](https://connect.prusa3d.com). 
 | [OrcaSlicer/OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/tree/d0ca537ebe36ed21a99a656720dacf3aae859e37) | `d0ca537e` | OctoPrint-compatible upload shim |
 | Connect web app static JS (`https://connect.prusa3d.com/assets/*.js`) | `connect-app@2026.44`, commit `7cd236b3` | `/app/*` path templates, GraphQL operations, MQTT topics, enums |
 | [Camera Service docs](https://camera-service.prusa3d.com/docs/), [Camera API docs (deprecated)](https://connect.prusa3d.com/docs/cameras/), [Mobile API spec](https://connect-mobile-api.prusa3d.com/api/docs) | Fetched November 2026 | Cameras, mobile gateway |
+| [prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect/tree/b194cb83b682822e95e839a3cecf4391f3929e87) (Prusa's self-hosted Connect server) | `v0.1.0-beta.1`, commit `b194cb83` | Cross-check of the whole reference; see [below](#cross-check-against-the-self-hosted-server) |
 | Community projects (see below) | | Captured request/response shapes |
 
 **Community projects** worth knowing:
@@ -107,6 +108,47 @@ Prusa does not publish an API for [Prusa Connect](https://connect.prusa3d.com). 
 * the mobile gateway, which CORS blocks from the browser;
 * MQTT ACLs, deliberately not probed;
 * whether the PrusaSlicer client's `basic_info`-only token works on `/app/*`;
-* any server-side behaviour that would need a write, such as queue auto-start and command re-delivery.
+* any server-side behavior that would need a write, such as queue auto-start and command re-delivery.
+
+## Cross-check against the self-hosted server
+
+In November 2026 Prusa published [prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect), an open-source Connect server you run yourself. Every page here was re-read against its source at `v0.1.0-beta.1` (commit `b194cb83`). Nothing was built or run.
+
+**What it can and cannot vouch for:**
+* **Printer side: strong.** Unmodified Buddy printers register with it over the same `/p/register` and `/p/ws`, so its code has to match the firmware's wire format. Where it disagreed with a page, the firmware at the pinned commit decided.
+* **Cloud side: only where it says so.** Its client API is its own `/api/v1/*`, not `/app/*`, and a planned module that would have served the cloud's old REST and GraphQL shapes was withdrawn. A cloud claim gets **[S]** only where its code or docs name the cloud: the backend's `commands.py` and `printer_type.py`, "as Prusa Connect does", `buddy-a.connect.prusa3d.com`, the Prusa Account token.
+* **Absence proves nothing.** That it lacks a feature says nothing about the cloud.
+* Its comments about "the shipping server" mean an earlier local server of Prusa's, not the cloud. That server's MQTT topic names are noted on the MQTT page as naming support only.
+
+**Corrected**, each settled by the firmware:
+
+| Page | Was | Now |
+|---|---|---|
+| [Printer protocol](Prusa-Connect-API-Printer-Protocol#4-request-headers-after-registration) | `User-Agent-Printer` and `User-Agent-Version` are sent by the SDK only | Buddy sends both on every request, the WebSocket upgrade included (e.g. `COREONEINDX`) |
+| [Printer protocol](Prusa-Connect-API-Printer-Protocol#10-getting-files-onto-the-printer) | A finished transfer ends with `TRANSFER_FINISHED` and `FILE_CHANGED` | A new file is reported with an unasked `FILE_INFO`; `FILE_CHANGED` is for other changes |
+| [Printer protocol](Prusa-Connect-API-Printer-Protocol#10-getting-files-onto-the-printer) | Inline request example `"start":0,"end":4096` | `end` is inclusive; segments are at most 262,144 bytes; a large plain `.gcode` is fetched tail first |
+| [Printer protocol](Prusa-Connect-API-Printer-Protocol#9-commands-server--printer) | `START_CONNECT_DOWNLOAD` replies `FINISHED`/`TRANSFER_INFO` | `TRANSFER_INFO` on Buddy, `FINISHED` on the SDK |
+
+**Added** (firmware facts the self-hosted code surfaced, checked against the firmware):
+* **Transport limits:** TLS 1.2 with one ECDSA cipher suite. Incoming TLS records fit a 1024-byte buffer, which in practice means a single-certificate chain. Server frames must be unmasked, at most 65,535 bytes per frame, and files must be under 4 GiB ([TLS and frame limits](Prusa-Connect-API-Printer-Protocol#tls-and-frame-limits-o)).
+* **The custom CA path changed between versions:** `/internal/connect/connect.der` in 6.4.0 to 6.9.2, `/system/connect/connect.der` in 9.0.0.
+* **The Buddy command lifecycle:** what a printer in `ERROR`, a busy printer and a repeated command id get. Which commands get `ACCEPTED`. The state each print command needs. The width of each argument.
+* **Firmware before 8.0** sends an older telemetry and `INFO` shape (`slot`, tools keyed from `"1"`), and its `tools.N` keys count from 1.
+* **The G-code behind each Connect-level command** (`HOME` is `G28`, `LOAD_FILAMENT` is `M701 S"…" W2`, `FLASH`/`UPGRADE` is `M997`), and the firmware version that gates each one ([REST](Prusa-Connect-API-REST#how-a-connect-level-command-reaches-the-printer)).
+* **Supported commands the CORE One INDX cannot run:** its `supported-commands` lists `START_ENCRYPTED_DOWNLOAD`, which only builds without the WebSocket transport parse (in 9.0.0, the iX alone). It also lists the `SET_ENCLOSURE_*` setters, which only the XL build parses ([REST](Prusa-Connect-API-REST#supported-commands-live-example)).
+* **Hostname storage:** the hostname is stored in 20 bytes, with the `connect.prusa3d.com` suffix compressed. An INI with no `token` line clears the printer's token.
+
+**Confirmed [S]:**
+* Most of the printer protocol: registration, headers, frame types, telemetry and event fields, `INFO`, command names and `SET_VALUE` keys.
+* Printer states and `READY`.
+* USB PIDs, which match the table mirrored from Prusa-Error-Codes.
+* The `auth.access_token` cookie name.
+* `ConnectError` inside GraphQL `data`.
+* `/graphql` as the cloud's GraphQL path.
+
+**Left open [I]:**
+* **Chamber target argument:** the web app sends `chamber_target_temp`, but the printer key is `chamber.target_temp`.
+* **Other renamed arguments:** the printer reads `id` where the cloud says `object_id` for `CANCEL_OBJECT`, and `job_id` where the web app sends `origin_id` for `SEND_JOB_INFO`. Presumably the cloud renames them.
+* **Prusa Account tokens:** the self-hosted verifier expects `iss` and a string `sub`, which the live token lacks. Prusa says the real integration is private.
 
 Corrections are welcome; please cite a source line or a captured request.

@@ -7,7 +7,7 @@ This page covers how PrusaSlicer and OrcaSlicer talk to Connect:
 * how Connect printers are matched to slicer presets;
 * the OctoPrint-compatible upload shim.
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account, **[S]** consistent with Prusa's self-hosted Connect server source ([prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect) v0.1.0-beta.1)
 
 **Versions read:**
 * **PrusaSlicer 3.0.0-alpha14** (`master`). The code is in `src/slic3r-shared*`. The old `src/slic3r/` tree is still in the repository but is not built.
@@ -22,7 +22,7 @@ This page covers how PrusaSlicer and OrcaSlicer talk to Connect:
 | Printer list | `GET /slicer/v2/printers` | `GET /slicer/v1/printers`, then polls `GET /slicer/status` every 10 s | – |
 | Live state | MQTT `wss://mqtt.prusa3d.com:8084/mqtt` | Polling | – |
 | Upload | `POST /app/users/teams/{team}/uploads` + `PUT /app/teams/{team}/files/raw` | Same | `POST /api/files/local` with `X-Api-Key` (the OctoPrint-compatible shim) |
-| Favourite materials | GraphQL on `connect-api.prusa3d.com` | – | – |
+| Favorite materials | GraphQL on `connect-api.prusa3d.com` | – | – |
 
 ---
 
@@ -101,6 +101,10 @@ Example, trimmed from a test fixture (an MK4 with an MMU3) [printer_6.json](http
 * **Fields that exist but are not read:** `legacy_printer_model`, `supported_printer_models`, `telemetry`, `feeder.enabled`, and the material `uuid`/`brand`/`name`.
 
 The `material_package_instance` structure matches what Buddy firmware sends in its `INFO` event ([printer protocol §8](Prusa-Connect-API-Printer-Protocol#8-events)). Connect passes the printer's tool data through to the slicer **[I]**.
+
+**[S]** Prusa's self-hosted server reads two firmware `INFO` tool shapes, and each matches one slicer shape ([tools.go:12-47](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/internal/connector/xbuddy/tools.go#L12-L47), [tools.go:349-356](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/internal/connector/xbuddy/tools.go#L349-L356)):
+* The older shape keys tools from `"1"`, with `nozzle_diameter`, `high_flow`, `hardened` and `material` on each. These are the fields of the v1 printer object below.
+* The newer shape sends `tool_count` and tools keyed `"0"`, `"0.0"`, with `features`, `feeder` and `material_package_instance`, as in the v2 object above.
 
 ### `GET /slicer/v1/printers` and `GET /slicer/status` (2.9.7)
 
@@ -243,6 +247,10 @@ A compiled-out alternative (`#if AUTH_VIA_FETCH_OVERRIDE`) would monkey-patch `w
 | `MK3S` / `MK3`, `MK3` / `MK3`, `MK2.5S` / `MK2.5`, … | MK3/MK2.5 family | 1.3.x / 1.2.x | `MK3S`, `MK3SMMU3`, … |
 | `SL1S` / `SL1`, `SL1` / `SL1` | SL1S / SL1 | 5.1.1 / 5.1.0 | `SL1S` / `SL1` |
 
+**Checked against Prusa's self-hosted server [S]:**
+* **Firmware codes:** it pairs the same codes with the MK4, MK4S, MK3.9, MK3.9S, MK3.5, MINI, XL, CORE One, CORE One L and CORE One INDX. It also gives `1.3.6` as the MK3.5S and `8.10.0` as the CORE One L INDX ([device-models.json:7-113](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/vocabularies/device-models.json?plain=1#L7-L113)). The XL+, OAK, MK3-family and SL1 codes stay [I].
+* **G-code strings:** in the MINI, MK3.5, MK3.9, MK3.9S, MK4, MK4S, XL (not XL+), CORE One, CORE One L and OAK rows, the last column's strings are exactly the `printer_model` values PrusaSlicer 2.9.6 writes into G-code. The evidence is a corpus sliced for every current model 2.9.6 has a profile for ([details.go:11-26](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/internal/printfile/details.go#L11-L26), [README.md:91-100](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/internal/printfile/testdata/README.md?plain=1#L91-L100), e.g. [mk4-mmu3-04.json:8](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/internal/printfile/testdata/corpus/golden/mk4-mmu3-04.json?plain=1#L8)).
+
 **Gaps in the table:**
 * The CORE One L INDX entry is commented out, so `8.10.0` printers do not resolve.
 * There is no iX definition.
@@ -264,14 +272,14 @@ A compiled-out alternative (`#if AUTH_VIA_FETCH_OVERRIDE`) would monkey-patch `w
 
 ---
 
-## Material database and favourites (3.0)
+## Material database and favorites (3.0)
 
-* **Favourites:** `POST https://connect-api.prusa3d.com/graphql` with `{"query":"{ warehouse { favoriteMaterials { material { uuid } } } }"}` returns `data.warehouse.favoriteMaterials[].material.uuid`. A non-empty `errors[]` is treated as failure [ConnectFavoriteMaterials.cpp:10-76](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/src/Slic3r/Biz/ConnectPrinter/ConnectFavoriteMaterials.cpp#L10-L76).
+* **Favorites:** `POST https://connect-api.prusa3d.com/graphql` with `{"query":"{ warehouse { favoriteMaterials { material { uuid } } } }"}` returns `data.warehouse.favoriteMaterials[].material.uuid`. A non-empty `errors[]` is treated as failure [ConnectFavoriteMaterials.cpp:10-76](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/src/Slic3r/Biz/ConnectPrinter/ConnectFavoriteMaterials.cpp#L10-L76).
 * **Local copy of the material database:** PrusaSlicer bundles `matdb.zip`. The build downloads it from `slicer-assets.prusa3d.com/matdb.zip` [matdb.cmake:1-19](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/deps/+matdb/matdb.cmake#L1-L19), and the client loads it [MatDbClient.cpp:41-120](https://github.com/prusa3d/PrusaSlicer/blob/e6c85c50dcc56f9968a61dfdd7a3b695e1004037/src/slic3r-shared/src/Slic3r/Biz/MatDb/MatDbClient.cpp#L41-L120).
   * `index.json` holds `brands:[{id,sg,n}]` and `materials:[{id,n,t,bs,i}]`.
   * Each brand has a `<brand_slug>.json` with `materials:[{id,sg,n,c,a,t,pc,sc,tg}]`.
-  * Key legend: `id` uuid, `sg` slug, `n` name, `t` type, `bs` brand slug, `i` index, `c` class, `a` abbreviation, `pc`/`sc` primary/secondary colour, `tg` tags.
-* **Shared UUIDs:** the material UUIDs are the same ones Connect uses in `material_package_instance.package.material.uuid` and in the favourites list. **[I]** This is Prusa's material DB (the same data behind OpenPrintTag/ANFC spools).
+  * Key legend: `id` uuid, `sg` slug, `n` name, `t` type, `bs` brand slug, `i` index, `c` class, `a` abbreviation, `pc`/`sc` primary/secondary color, `tg` tags.
+* **Shared UUIDs:** the material UUIDs are the same ones Connect uses in `material_package_instance.package.material.uuid` and in the favorites list. **[I]** This is Prusa's material DB (the same data behind OpenPrintTag/ANFC spools).
 
 ---
 

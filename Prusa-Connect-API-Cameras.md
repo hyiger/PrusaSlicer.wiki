@@ -7,7 +7,7 @@ Cameras are the only part of Connect that Prusa documents publicly:
 
 This page summarizes those docs and adds what the open-source clients and the web app show beyond them.
 
-← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account
+← Back to [Prusa Connect API overview](Prusa-Connect-API) · Label key: **[O]** observed, **[I]** inferred, **[verified]** confirmed against a live account, **[S]** consistent with Prusa's self-hosted Connect server source ([prusa3d/prusa-connect](https://github.com/prusa3d/prusa-connect) v0.1.0-beta.1)
 
 ## Three ways a camera gets a token
 
@@ -73,9 +73,10 @@ Field details:
 * **Listing and managing:** GraphQL `CamerasByPrinter`, `DefaultCameraByPrinter`, `CameraDelete`, `SetCameraRotation`, `CameraChangeOrder` (see [GraphQL](Prusa-Connect-API-GraphQL-and-MQTT)). `CameraFields.snapshots.lastSnapshotUrl` gives the latest image.
 * **Legacy REST (community):** `GET /app/cameras`, `GET /app/printers/{uuid}/cameras`, `GET /app/cameras/{camera_id}/snapshots/last`.
 * **Live view (WebRTC) [O]:**
-  * Signalling is Socket.IO to `camera-signaling.prusa3d.com` (path `/socket.io`) with `auth:{token: <camera token>}`.
+  * Signaling is Socket.IO to `camera-signaling.prusa3d.com` (path `/socket.io`) with `auth:{token: <camera token>}`.
+  * **[S]** A design record of Prusa's self-hosted server says a cloud camera uploads its pictures over HTTPS and takes commands over Socket.IO, so the camera side uses Socket.IO too. It names no host ([ADR-20261106-2er:19-20](https://github.com/prusa3d/prusa-connect/blob/b194cb83b682822e95e839a3cecf4391f3929e87/docs/decisions/20261106-2er-a-module-hands-a-frame-to-a-push-camera.md?plain=1#L19-L20)).
   * ICE config comes from `GET https://camera-service-api.prusa3d.com/v1/camera-webrtc-config` with a Bearer token.
-  * The signalling messages are protobuf. [dcode/python-prusa-connect-sdk-client](https://github.com/dcode/python-prusa-connect-sdk-client) keeps a reconstructed `.proto`.
+  * The signaling messages are protobuf. [dcode/python-prusa-connect-sdk-client](https://github.com/dcode/python-prusa-connect-sdk-client) keeps a reconstructed `.proto`.
 
 ## Enums
 
